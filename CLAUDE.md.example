@@ -1,0 +1,25 @@
+## This machine (paste into ~/.claude/CLAUDE.md and fix the numbers)
+
+The laptop has 14 GB of usable RAM and once shut down from running out of memory. Every rule below prevents that.
+
+Builds
+- Never start the Android emulator, and never while a build runs. Ask first if a device test is truly needed.
+- One Gradle run at a time: `scripts/heavy.sh gradle ./gradlew <tasks>`. It stops the daemon at the end.
+- Run only the tasks of the modules you touched. The full suite once, at the end, only when a change spans many modules.
+- Keep gradle.properties as it is (in-process Kotlin compile, 3 GB heap, 2 workers, 10-minute idle timeout).
+- Video renders: `scripts/heavy.sh render <command>`.
+
+Agents
+- At most 3 background agents that build, render or record at a time. Start the next when one finishes.
+- Text-only agents don't count.
+- Agents work in a scratch folder and return a short summary, not file dumps.
+
+Browser
+- Chrome is for the agent only: one tab, navigated from site to site, closed when the task is done.
+
+Disk
+- Before deleting anything, run `scripts/disk-report.sh` and say what you'd delete and how much it frees.
+- Caches you can rebuild first. Images, volumes and user files only when asked.
+
+Timers
+- Don't poll for things a person does. Give them a command to run when they're ready.

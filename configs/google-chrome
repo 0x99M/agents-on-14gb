@@ -1,0 +1,4 @@
+#!/bin/sh
+# Chrome with at most 3 renderer processes, to save RAM while an agent drives it.
+# Put this file in ~/.local/bin (before /usr/bin in PATH) and chmod +x it. Delete it to undo.
+exec /usr/bin/google-chrome-stable --renderer-process-limit=3 "$@"

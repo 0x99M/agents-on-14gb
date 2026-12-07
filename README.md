@@ -1,0 +1,191 @@
+# Running Claude Code agents on a 14 GB laptop
+
+I build an Android app, two web apps and a daily batch of marketing videos with Claude Code agents, all on one
+laptop: 8 cores, 16 GB of RAM (14 GiB usable) and a 233 GB disk, on Ubuntu. It once ran out of memory and shut down
+mid-build.
+
+These are the rules that came out of that, each from something that really happened. Every lesson has the
+rule, the file to copy, and how to check it works.
+
+> Numbers are from my machine, dated. Yours will differ: measure before and after.
+
+## Lessons
+
+0. [Write the rules where the agent reads them](#0-write-the-rules-where-the-agent-reads-them)
+1. [Always see the machine](#1-always-see-the-machine)
+2. [Never run the emulator next to a build](#2-never-run-the-emulator-next-to-a-build)
+3. [Tune Gradle for a small machine](#3-tune-gradle-for-a-small-machine)
+4. [One heavy job at a time, enforced by a lock](#4-one-heavy-job-at-a-time-enforced-by-a-lock)
+5. [At most 3 agents building at once](#5-at-most-3-agents-building-at-once)
+6. [The browser: one tab, three renderers](#6-the-browser-one-tab-three-renderers)
+7. [Find what eats the disk before deleting anything](#7-find-what-eats-the-disk-before-deleting-anything)
+8. [Don't poll. Trigger.](#8-dont-poll-trigger)
+
+---
+
+### 0. Write the rules where the agent reads them
+
+**What happened:** rules I said once in chat were followed in that chat and forgotten in the next one.
+
+**The rule:** machine limits go in `CLAUDE.md` (read at the start of every session) and in skills (read when the task
+starts). Not in chat.
+
+**The file:** [`CLAUDE.md.example`](CLAUDE.md.example): paste its block into your own `~/.claude/CLAUDE.md` or a
+project's `CLAUDE.md`, and fix the numbers. [`skills/safe-build/SKILL.md`](skills/safe-build/SKILL.md) is a
+build skill with the same rules.
+
+**Check:** start a new session and ask "how many builds may run at once here?". It should answer from the file.
+
+### 1. Always see the machine
+
+**What happened:** before the crash, nothing on screen said memory was running out.
+
+**The rule:** CPU, RAM and disk are on screen in every session, so you (and the agent's output) can see trouble
+coming.
+
+**The file:** [`statusline/statusline.sh`](statusline/statusline.sh), Claude Code's status line:
+
+```json
+{ "statusLine": { "type": "command", "command": "~/.claude/statusline.sh" } }
+```
+
+in `~/.claude/settings.json`, after `cp statusline/statusline.sh ~/.claude/ && chmod +x ~/.claude/statusline.sh`.
+
+**Check:** `echo '{}' | ~/.claude/statusline.sh` prints something like `cpu 12% · ram 6.8/14.8G · disk 55G free`.
+
+### 2. Never run the emulator next to a build
+
+**What happened:** the Android emulator, the Gradle daemon and the Kotlin compile daemon were all running at once.
+The laptop ran out of memory and shut down.
+
+**The rule:** never start the emulator while a build runs, and never start it without asking. I test on my own
+phone instead. Screenshot tests (Compose goldens) cover most of what I used the emulator for.
+
+**The file:** the "Builds" lines of [`CLAUDE.md.example`](CLAUDE.md.example).
+
+**Check:** `pgrep -fa 'qemu-system|emulator'` is empty while a build runs.
+
+### 3. Tune Gradle for a small machine
+
+**What happened:** after the crash, I capped what one build may take.
+
+**The rule:** one JVM with a fixed heap, the Kotlin compiler inside it (not a second daemon), two workers, and a
+daemon that exits when idle. Stop it when the work is done.
+
+**The file:** [`configs/gradle.properties`](configs/gradle.properties):
+
+```properties
+kotlin.compiler.execution.strategy=in-process
+org.gradle.jvmargs=-Xmx3g -XX:MaxMetaspaceSize=768m -XX:+UseParallelGC -Dfile.encoding=UTF-8
+org.gradle.workers.max=2
+org.gradle.daemon.idletimeout=600000
+org.gradle.parallel=false
+```
+
+and finish every build with `./gradlew --stop`. Run only the tasks of the modules you touched, not the whole build.
+
+**Check:** during a build, `ps -eo rss,cmd | grep -c '[K]otlinCompileDaemon'` is 0, and `free -h` keeps a few GB
+available.
+
+### 4. One heavy job at a time, enforced by a lock
+
+**What happened:** with several agents working at once, nothing stopped two of them from starting a video render or a
+Gradle build at the same moment. Asking them to take turns isn't enough: they can't see each other.
+
+**The rule:** every heavy command runs under `flock` on a shared lock file, so the second one waits instead of
+running alongside.
+
+**The file:** [`scripts/heavy.sh`](scripts/heavy.sh):
+
+```sh
+scripts/heavy.sh render node render.cjs …         # waits for any other render
+scripts/heavy.sh gradle ./gradlew :app:test        # waits for any other Gradle run, then stops the daemon
+```
+
+**Check:** start two at once in two terminals; the second prints `waiting for the render lock…` and starts when the
+first ends.
+
+### 5. At most 3 agents building at once
+
+**What happened:** a batch of jobs launched as parallel agents, each running a build or a render, is the fastest way
+back to lesson 2.
+
+**The rule:** at most 3 background agents that build, render or record run at once. Start the next only when one
+finishes. Text-only agents don't count. Background agents also keep the main session's context small: it gets their
+summary, not their file dumps.
+
+**The file:** the "Agents" lines of [`CLAUDE.md.example`](CLAUDE.md.example).
+
+**Check:** `pgrep -c -f 'gradle|ffmpeg|chrome-headless'` stays low while a batch runs.
+
+### 6. The browser: one tab, three renderers
+
+**What happened:** the agent's Chrome left tabs open on X, YouTube Studio and the Play Console after each run, and
+each kept a renderer process alive.
+
+**The rule:** Chrome is for the agent only. It works in one tab, navigates it from site to site, and closes it when
+done. Chrome starts with a cap on renderer processes.
+
+**The file:** [`configs/google-chrome`](configs/google-chrome), a wrapper in `~/.local/bin` (put it before
+`/usr/bin` in `PATH`):
+
+```sh
+exec /usr/bin/google-chrome-stable --renderer-process-limit=3 "$@"
+```
+
+Add the same flag to the `Exec=` lines of your `.desktop` launcher if you start Chrome from the dock.
+
+**Check:** `pgrep -c -f 'chrome.*--type=renderer'` after a run. Delete the wrapper to undo.
+
+### 7. Find what eats the disk before deleting anything
+
+**What happened:** the disk was down to 19 GB free. Docker's build cache alone was holding about 63 GB. One command
+took the disk to 82 GB free (December 2026).
+
+**The rule:** measure first, delete the biggest safe thing, then measure again. Caches you can rebuild (build cache,
+package caches) go first; images, volumes and your own files only with a reason.
+
+**The file:** [`scripts/disk-report.sh`](scripts/disk-report.sh): read only, lists the usual suspects with their
+sizes. Then, for Docker:
+
+```sh
+docker system df            # what Docker holds
+docker builder prune -af    # the build cache only: rebuilt on the next build
+```
+
+**Check:** `df -h /` before and after.
+
+### 8. Don't poll. Trigger.
+
+**What happened:** I had a timer check every 4 minutes whether I'd tapped something on a page. Each check was a turn
+in the chat: the session filled with "nothing new", and each turn cost tokens.
+
+**The rule:** if work waits on a person, let the person start it: a slash command or skill they run when they're
+ready. Keep timers for things on a clock (a morning job), and make them rare.
+
+**The file:** a skill the person runs with a slash command when they're ready
+([Claude Code's skills docs](https://code.claude.com/docs/en/skills)). It does the whole run at once, then stops.
+
+**Check:** a quiet day leaves no "nothing new" turns in the session.
+
+---
+
+## Files
+
+```
+CLAUDE.md.example        the machine rules to paste into your CLAUDE.md
+configs/gradle.properties
+configs/google-chrome    Chrome wrapper with --renderer-process-limit=3
+scripts/heavy.sh         flock wrapper: one render / one Gradle run at a time
+scripts/disk-report.sh   read-only disk report
+skills/safe-build/       a build skill with the same rules
+statusline/statusline.sh CPU, RAM and disk in Claude Code's status line
+```
+
+## Contributing
+
+Have a lesson from a small machine? Open an issue with what happened, the rule, and how you checked it.
+
+## License
+
+MIT
