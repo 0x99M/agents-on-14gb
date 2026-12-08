@@ -1,0 +1,7 @@
+[Unit]
+Description=Back up the agent's text files to a private git repo
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I %h/.local/share/agent-backup/backup-text.py
+Nice=10

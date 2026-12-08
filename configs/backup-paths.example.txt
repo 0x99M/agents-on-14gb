@@ -1,0 +1,12 @@
+# Copy to ~/.local/share/agent-backup/paths.txt and edit. One path per line, relative to $HOME.
+# Folders are walked; only text files under 1 MB are copied. Globs work.
+.claude/skills
+.claude/settings.json
+.claude/statusline.sh
+.claude/hooks
+.claude/projects/*/memory
+.local/share/agent-backup/paths.txt
+.local/share/agent-backup/allow.txt
+# your agent's runbooks, notes and logs, for example:
+# notes/agent-runbooks
+# work/marketing/ledger

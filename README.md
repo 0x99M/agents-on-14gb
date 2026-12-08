@@ -20,6 +20,7 @@ rule, the file to copy, and how to check it works.
 6. [The browser: one tab, three renderers](#6-the-browser-one-tab-three-renderers)
 7. [Find what eats the disk before deleting anything](#7-find-what-eats-the-disk-before-deleting-anything)
 8. [Don't poll. Trigger.](#8-dont-poll-trigger)
+9. [Back up the agent's brain every night](#9-back-up-the-agents-brain-every-night)
 
 ---
 
@@ -168,6 +169,27 @@ ready. Keep timers for things on a clock (a morning job), and make them rare.
 
 **Check:** a quiet day leaves no "nothing new" turns in the session.
 
+### 9. Back up the agent's brain every night
+
+**What happened:** I asked what I'd lose if the laptop broke today. The code was safe on GitHub. The agent's skills,
+memory, settings and runbooks were not: weeks of rules it follows every day, only on this disk. Two of the files it
+needs to ship apps (signing keys) were only there too.
+
+**The rule:** every night, copy the text side of the agent (skills, memory, settings, runbooks, logs) to a private
+git repo. Text only: under 1 MB a file, no images, no videos, no session transcripts. Never keys, `.env` files or
+tokens, even in a private repo: the script scans each change and stops before the commit if a line looks like one.
+Keys go in a password manager. A system timer runs it, not the agent's own timer, which stops when the session closes.
+
+**The file:** [`scripts/backup-text.py`](scripts/backup-text.py) with your list of folders
+([`configs/backup-paths.example.txt`](configs/backup-paths.example.txt)), the timer in
+[`configs/systemd/`](configs/systemd/), [`scripts/restore-text.sh`](scripts/restore-text.sh) for a new machine, and
+the skill [`skills/nightly-backup/SKILL.md`](skills/nightly-backup/SKILL.md) that sets it up. On my machine the first
+run copied 3,322 files, 12.7 MB, out of 6.9 GB in the agent's folder (almost all of it transcripts).
+
+**Check:** `systemctl --user list-timers agent-backup.timer` shows tonight's run, and
+`~/.local/share/agent-backup/last-run.txt` says `pushed`. Once, clone the repo somewhere else and run
+`./restore-text.sh` (a dry run) to see that everything would come back.
+
 ---
 
 ## Files
@@ -180,6 +202,11 @@ scripts/heavy.sh         flock wrapper: one render / one Gradle run at a time
 scripts/disk-report.sh   read-only disk report
 skills/safe-build/       a build skill with the same rules
 statusline/statusline.sh CPU, RAM and disk in Claude Code's status line
+scripts/backup-text.py   nightly text backup to a private repo, stops on anything that looks like a key
+scripts/restore-text.sh  puts the backed-up files back on a new machine
+configs/backup-paths.example.txt  the folders to back up
+configs/systemd/         the 00:00 timer
+skills/nightly-backup/   a skill that sets the backup up
 ```
 
 ## Contributing
