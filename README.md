@@ -141,7 +141,8 @@ Add the same flag to the `Exec=` lines of your `.desktop` launcher if you start 
 ### 7. Find what eats the disk before deleting anything
 
 **What happened:** the disk was down to 19 GB free. Docker's build cache alone was holding about 63 GB. One command
-took the disk to 82 GB free (December 2026).
+took the disk to 82 GB free (December 2026). On 10 Dec 2026 it was down to 31 GB free again: the build cache (45 GB)
+and npm's download cache (8.5 GB) took it back to 81 GB free, with nothing of mine deleted.
 
 **The rule:** measure first, delete the biggest safe thing, then measure again. Caches you can rebuild (build cache,
 package caches) go first; images, volumes and your own files only with a reason.
@@ -153,6 +154,10 @@ sizes. Then, for Docker:
 docker system df            # what Docker holds
 docker builder prune -af    # the build cache only: rebuilt on the next build
 ```
+
+The skill [`skills/disk-cleanup/SKILL.md`](skills/disk-cleanup/SKILL.md) gives the agent the whole procedure:
+measure, check nothing is building, clear only what rebuilds itself, ask before volumes, images or anyone's files,
+measure again.
 
 **Check:** `df -h /` before and after.
 
@@ -207,6 +212,7 @@ scripts/restore-text.sh  puts the backed-up files back on a new machine
 configs/backup-paths.example.txt  the folders to back up
 configs/systemd/         the 00:00 timer
 skills/nightly-backup/   a skill that sets the backup up
+skills/disk-cleanup/     a skill that frees disk space safely
 ```
 
 ## Contributing
