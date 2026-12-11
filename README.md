@@ -21,6 +21,8 @@ rule, the file to copy, and how to check it works.
 7. [Find what eats the disk before deleting anything](#7-find-what-eats-the-disk-before-deleting-anything)
 8. [Don't poll. Trigger.](#8-dont-poll-trigger)
 9. [Back up the agent's brain every night](#9-back-up-the-agents-brain-every-night)
+10. [Give every test run a memory ceiling](#10-give-every-test-run-a-memory-ceiling)
+11. [Pace an agent that uses your accounts, and stop at the first check](#11-pace-an-agent-that-uses-your-accounts-and-stop-at-the-first-check)
 
 ---
 
@@ -195,6 +197,62 @@ run copied 3,322 files, 12.7 MB, out of 6.9 GB in the agent's folder (almost all
 `~/.local/share/agent-backup/last-run.txt` says `pushed`. Once, clone the repo somewhere else and run
 `./restore-text.sh` (a dry run) to see that everything would come back.
 
+### 10. Give every test run a memory ceiling
+
+**What happened:** on 5 Dec 2026 one project had about seven background agents at work, each in its own git worktree,
+each running its backend tests in Docker and its frontend tests with vitest. By default vitest starts a worker for
+every core but one: 7 here. At 11:49 the machine ran out of memory: four test runs were going at once, 28 vitest
+workers holding about 7.7 GB, with swap full and the load near 32 on 8 cores. The kernel killed the desktop app the
+agents run in, and every background agent stopped with it. They were restarted as they were, and at 14:04 it happened
+again (8.6 GB in vitest workers). The rule from lesson 5 counted agents, but one agent's test run was seven processes.
+
+That afternoon: one test suite at a time behind a lock, the Docker test container capped at 3 GB and 2 CPUs, vitest at
+2 workers, at most 2 building agents. With one backend and one frontend run going, 9.3 GB stayed available. The kernel
+log has no out-of-memory kill since (checked 12 Dec).
+
+On 8 Dec, in another project that runs every heavy step in a 4 GB scope, a check over 490 built pages ran out of Node
+heap (2.2 GB at its peak). Only that step failed; nothing else on the machine noticed. It kept every parsed page in
+memory. A quick probe showed 1,662 MB of heap after 400 pages, and 22 MB when each page was closed once checked. With
+that change the check ran in 0.5 GB, 490 pages, 0 errors. The limit stayed where it was.
+
+**The rule:** count workers, not agents. Every test run caps its workers (2), one suite runs at a time, and each runs
+under a memory ceiling with no swap, so the run is what stops, not the app. When a step hits its ceiling, find what it
+holds before you raise the ceiling.
+
+**The file:** [`scripts/mem-cap.sh`](scripts/mem-cap.sh) runs a command in a systemd scope of its own and prints its
+peak; [`scripts/heavy.sh`](scripts/heavy.sh) now has a `test` lock. Together:
+
+```sh
+scripts/heavy.sh test scripts/mem-cap.sh 4G npx vitest run --maxWorkers=2 --minWorkers=1
+docker run --rm --memory=3g --memory-swap=3g --cpus=2 …    # a test suite in a container
+```
+
+and the "Tests" lines of [`CLAUDE.md.example`](CLAUDE.md.example).
+
+**Check:** `scripts/mem-cap.sh 300M python3 -c "b=bytearray(600*1024*1024)"` ends with `memory: at most 300 MB of
+300M; 1 process(es) stopped for going over it` and nothing else on the machine notices. `journalctl -k | grep -c 'Out
+of memory'` stays at 0 while a batch of agents runs.
+
+### 11. Pace an agent that uses your accounts, and stop at the first check
+
+**What happened:** an agent posts replies from my X account. On 7 Dec 2026 it sent 27 replies, each with a like,
+before 10:00, the last 15 at one a minute because I had approved 20 at once. The 16th stayed in the reply box with no
+error, and X sent the tab to its security verification page; the phone app showed me a human check too. The agent left
+that page alone, closed the tab and stopped. The automatic runs stayed paused until the next morning; the 13 replies I
+asked for later that day went out 2.5 minutes apart with no error. Since 8 Dec: one action about every 2.5 minutes,
+batches of up to 25 with a 2 to 2.5 hour break, and a daily maximum (79, 82, 92 and 81 actions on 8 to 11 Dec). The
+daily reviews for 8, 9 and 10 Dec record no 403 and no check.
+
+**The rule:** to the service, the agent is you. Space actions minutes apart, not seconds, keep a daily maximum and
+fixed hours, and never drain a backlog in one go. At the first sign (a check page, a 403, a limit message, text left
+in the box) the agent stops everything and tells you. You clear the check yourself; the agent never touches it and
+never resumes on its own.
+
+**The file:** [`scripts/pace-gate.py`](scripts/pace-gate.py): the agent runs `check` before each action and acts only
+on `GO`, runs `done` after it, and `stop "<reason>"` at the first sign. A stop stays until you delete the `STOP` file.
+
+**Check:** right after a `done`, `check` prints `WAIT 150 s until the next slot`; after a `stop`, every `check` prints
+`WAIT stopped since …` until the file is gone.
 ---
 
 ## Files
@@ -213,6 +271,9 @@ configs/backup-paths.example.txt  the folders to back up
 configs/systemd/         the 00:00 timer
 skills/nightly-backup/   a skill that sets the backup up
 skills/disk-cleanup/     a skill that frees disk space safely
+scripts/mem-cap.sh       runs a command under a memory ceiling of its own, prints its peak
+scripts/pace-gate.py     spacing, daily maximum and a stop switch for an agent acting on your accounts
+measurements/            a dated snapshot of the machine each week
 ```
 
 ## Contributing

@@ -12,6 +12,8 @@ running together. Every rule here prevents that.
   `scripts/heavy.sh render <command>`. Never two in parallel, never in two agents at once.
 - **Targeted tasks only**: the modules you touched (`./gradlew :feature:test`), not the whole build. The full suite
   once, at the end, only when a change spans many modules.
+- **Tests count too**: a test runner starts a worker per core. Cap it (`--maxWorkers=2`) and run one suite at a
+  time under a memory ceiling: `scripts/heavy.sh test scripts/mem-cap.sh 4G <command>`.
 - **Never start the emulator**, and never alongside Gradle. Ask first if a device test is truly needed.
 - **Keep gradle.properties** (in-process Kotlin compile, 3 GB heap, 2 workers, 10-minute idle timeout).
 - **Finish with `./gradlew --stop`** (heavy.sh does it). Don't kill daemons with pkill.

@@ -9,6 +9,12 @@ Builds
 - Keep gradle.properties as it is (in-process Kotlin compile, 3 GB heap, 2 workers, 10-minute idle timeout).
 - Video renders: `scripts/heavy.sh render <command>`.
 
+Tests
+- Test runners start a worker per core. Cap them: `npx vitest run --maxWorkers=2 --minWorkers=1` (or your runner's flag).
+- One test suite at a time, under a memory ceiling: `scripts/heavy.sh test scripts/mem-cap.sh 4G <command>`.
+- Tests in Docker: `docker run --memory=3g --memory-swap=3g --cpus=2 …`.
+- If a step hits its ceiling, find what it holds before raising the ceiling.
+
 Agents
 - At most 3 background agents that build, render or record at a time. Start the next when one finishes.
 - Text-only agents don't count.
@@ -20,6 +26,11 @@ Browser
 Disk
 - Before deleting anything, run `scripts/disk-report.sh` and say what you'd delete and how much it frees.
 - Caches you can rebuild first. Images, volumes and user files only when asked.
+
+Outside services (posting, replying, liking, following with my accounts)
+- Every action goes through `scripts/pace-gate.py check`; act only on GO, then run `done`.
+- At a check page, a 403, a limit message or text left in the box: `pace-gate.py stop "<reason>"`, stop, tell me.
+- Never touch a verification page and never clear a stop yourself.
 
 Timers
 - Don't poll for things a person does. Give them a command to run when they're ready.
