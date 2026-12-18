@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-12-19
+- Lesson 12: two agents on one account get one gate. `scripts/pace-gate.py` gains `take` (check and record in one
+  step, under a lock) and `rest MINUTES`; "Outside services" lines in `CLAUDE.md.example`. From 13 to 18 Dec: a
+  second agent on the same account waited out the first one's rest windows (93 actions, no check), and on 18 Dec got
+  18 of its 25 done in four parts.
+- Lesson 13: count requests, not items. `pace-gate.py take N` and `--hour-max`. From 15 Dec: 5 items at 17 uploads
+  each, about 85 uploads in 70 minutes, got HTTP 429 on every upload; at most 4 uploads per item since, no 429.
+- `pace-gate.py` still reads logs from the old version; `check`, `done` and `stop` work as before.
+- `measurements/2026-12-19.md`: weekly snapshot. No out-of-memory kill this week outside last week's test.
+
 ## 2026-12-12
 - Lesson 10: give every test run a memory ceiling. `scripts/mem-cap.sh` (new), a `test` lock in `scripts/heavy.sh`,
   "Tests" lines in `CLAUDE.md.example` and `skills/safe-build/`. From 5 Dec: parallel test runs (28 vitest workers)

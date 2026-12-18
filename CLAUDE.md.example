@@ -28,7 +28,9 @@ Disk
 - Caches you can rebuild first. Images, volumes and user files only when asked.
 
 Outside services (posting, replying, liking, following with my accounts)
-- Every action goes through `scripts/pace-gate.py check`; act only on GO, then run `done`.
+- Every action goes through `scripts/pace-gate.py take`; act only on GO. One `--dir` per account, shared by
+  every agent that acts on it. After a batch: `pace-gate.py rest <minutes>`.
+- Count requests, not items: an item that makes N requests (uploads, page loads) is `take N`.
 - At a check page, a 403, a limit message or text left in the box: `pace-gate.py stop "<reason>"`, stop, tell me.
 - Never touch a verification page and never clear a stop yourself.
 

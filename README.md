@@ -23,6 +23,8 @@ rule, the file to copy, and how to check it works.
 9. [Back up the agent's brain every night](#9-back-up-the-agents-brain-every-night)
 10. [Give every test run a memory ceiling](#10-give-every-test-run-a-memory-ceiling)
 11. [Pace an agent that uses your accounts, and stop at the first check](#11-pace-an-agent-that-uses-your-accounts-and-stop-at-the-first-check)
+12. [Two agents on one account get one gate](#12-two-agents-on-one-account-get-one-gate)
+13. [Count requests, not items](#13-count-requests-not-items)
 
 ---
 
@@ -253,6 +255,64 @@ on `GO`, runs `done` after it, and `stop "<reason>"` at the first sign. A stop s
 
 **Check:** right after a `done`, `check` prints `WAIT 150 s until the next slot`; after a `stop`, every `check` prints
 `WAIT stopped since …` until the file is gone.
+
+### 12. Two agents on one account get one gate
+
+**What happened:** from 13 Dec 2026 a second agent acts on my X account: it unfollows accounts that don't follow
+back, 15 a day (25 from 18 Dec), 2 to 3 minutes apart. The reply agent from lesson 11 was already there, posting in
+batches with a rest of 2 to 2.5 hours between them. Each agent pacing itself is not enough: to X it is one account,
+and two well-paced agents can still act seconds apart. So before every unfollow the second agent reads the first
+one's files: nothing during its rest window or its pause, and at least 75 s after its last reply. From 13 to 18 Dec
+it unfollowed 93 accounts with no check, no 403 and no error, and the reply agent's daily reviews for 15, 16 and 17
+Dec record no 403 and no check.
+
+The cost lands on the second agent: it only gets the gaps the first one leaves. On 14, 15 and 16 Dec a rest window
+split its 15 into two runs. On 18 Dec the reply agent moved to batches of 10 with the same rests, the windows between
+rests got shorter, and the 25 unfollows ran in four parts (8, 4, 2 and 4): 18 done, 7 carried over to the next day.
+
+**The rule:** one account, one gate. Every agent that acts on the account goes through the same log, the same rest
+window and the same stop, and takes its slot under a lock, so two agents never both get GO. Decide which agent comes
+first, size the other one's daily number from the gaps it really gets, and let the rest carry over instead of
+squeezing it in.
+
+**The file:** [`scripts/pace-gate.py`](scripts/pace-gate.py) now has `take` (check and record in one step, under a
+lock) and `rest MINUTES`. Every agent on one account uses the same `--dir`. On my machine this is still two sets of
+files that each agent reads; the gate puts it in one place.
+
+```sh
+scripts/pace-gate.py --dir ~/.local/share/pace-gate/x take       # before each reply or unfollow; act only on GO
+scripts/pace-gate.py --dir ~/.local/share/pace-gate/x rest 135   # after a batch: every agent on the account waits
+```
+
+**Check:** start two `take` at the same moment on one `--dir`: one prints `GO`, the other `WAIT 150 s until the next
+slot`. After `rest 30`, every `take` prints `WAIT resting until …`.
+
+### 13. Count requests, not items
+
+**What happened:** on 15 Dec 2026 an agent was filling listing forms on a print-on-demand site, one design at a time,
+for me to check and save. Each design carried 17 image files, one sized for each product. After 5 designs, about 85
+uploads in about 70 minutes, the site answered every upload with HTTP 429 (Too Many Requests) and the form showed an
+error on each product. The agent tried twice, a minute apart, got the same answer, discarded the form so nothing
+broken could be saved, closed the tab and stopped. A try about 1 h 45 min later went through. The pace was set in
+designs; the site counted uploads.
+
+The fix was fewer requests per design, not a slower loop: the site can copy an earlier listing's settings, so a
+design now needs its main file plus only the product files that really change the result, at most 4 uploads instead
+of 17. On 16 Dec 9 designs went out that way with no 429.
+
+**The rule:** count what the service counts. Before a batch, work out what one item costs in requests (uploads, page
+loads, API calls) and budget those per hour, not the items. Cut the cost per item first, then pace what is left. On
+a 429, stop: retrying in a loop only keeps the block going.
+
+**The file:** [`scripts/pace-gate.py`](scripts/pace-gate.py): `take N` records N requests, and `--hour-max` caps the
+requests in any 60 minutes. 40 below is my own margin under where the block came, not a published number.
+
+```sh
+scripts/pace-gate.py --dir ~/.local/share/pace-gate/shop --gap 0 --hour-max 40 take 4   # one design, 4 uploads
+```
+
+**Check:** with `--gap 0 --hour-max 40`, `take 17` prints `GO` twice, then `WAIT hour max 40: 34 in the last 60 min,
+this needs 17`; a `take 4` still gets `GO`.
 ---
 
 ## Files
@@ -272,7 +332,7 @@ configs/systemd/         the 00:00 timer
 skills/nightly-backup/   a skill that sets the backup up
 skills/disk-cleanup/     a skill that frees disk space safely
 scripts/mem-cap.sh       runs a command under a memory ceiling of its own, prints its peak
-scripts/pace-gate.py     spacing, daily maximum and a stop switch for an agent acting on your accounts
+scripts/pace-gate.py     one gate per account: spacing, hourly and daily maxima, rest windows, a lock, a stop switch
 measurements/            a dated snapshot of the machine each week
 ```
 
