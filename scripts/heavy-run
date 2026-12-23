@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# heavy-run: machine-wide queue for heavy commands (tests, builds, type checks,
+# installs, docker, gradle). Every Claude session on this laptop must run heavy
+# work through this wrapper so only ONE heavy job runs at a time.
+#
+#   heavy-run <command> [args...]
+#   heavy-run bash -c '<pipeline>'
+#
+# What it does:
+#   1. Waits for the global lock (one heavy job at a time, across all sessions).
+#   2. Waits until enough RAM is free (HEAVY_MIN_FREE_GB, default 3).
+#   3. Runs the command in a systemd user scope with hard caps
+#      (HEAVY_MEM_MAX, default 4G; HEAVY_CPU, default 400% = 4 of 8 cores;
+#      swap capped at 512M), at low CPU and IO priority.
+#   4. Sets safe defaults: NODE_OPTIONS heap 2048 MB, Gradle 2 workers, no daemon.
+# If the command goes over the memory cap, only that command is killed, not the laptop.
+set -u
+
+LOCK="${XDG_RUNTIME_DIR:-/tmp}/heavy-work.lock"
+MIN_FREE_GB="${HEAVY_MIN_FREE_GB:-3}"
+MEM_MAX="${HEAVY_MEM_MAX:-4G}"
+CPU="${HEAVY_CPU:-400%}"
+WAIT_MEM_SECS="${HEAVY_WAIT_MEM_SECS:-600}"
+
+if [ "$#" -eq 0 ]; then
+  echo "usage: heavy-run <command> [args...]" >&2
+  exit 2
+fi
+
+# Re-entrant: a heavy-run inside a heavy-run just runs (lock already held).
+if [ "${HEAVY_RUN_ACTIVE:-}" = "1" ]; then
+  exec "$@"
+fi
+
+exec 9>"$LOCK"
+if ! flock -n 9; then
+  echo "[heavy-run] another heavy job is running; waiting in the queue..." >&2
+  flock 9
+fi
+export HEAVY_RUN_ACTIVE=1
+
+avail_kb() { awk '/^MemAvailable:/ {print $2}' /proc/meminfo; }
+need_kb=$(( MIN_FREE_GB * 1024 * 1024 ))
+waited=0
+while [ "$(avail_kb)" -lt "$need_kb" ]; do
+  if [ "$waited" -ge "$WAIT_MEM_SECS" ]; then
+    echo "[heavy-run] still under ${MIN_FREE_GB} GiB free RAM after ${WAIT_MEM_SECS}s; refusing to start. Close something and retry." >&2
+    free -h >&2
+    exit 75
+  fi
+  [ "$waited" -eq 0 ] && echo "[heavy-run] under ${MIN_FREE_GB} GiB free RAM; waiting for memory..." >&2
+  sleep 10
+  waited=$(( waited + 10 ))
+done
+
+export NODE_OPTIONS="${NODE_OPTIONS:---max-old-space-size=2048}"
+export GRADLE_OPTS="${GRADLE_OPTS:--Dorg.gradle.workers.max=2 -Dorg.gradle.daemon=false}"
+export npm_config_maxsockets="${npm_config_maxsockets:-8}"
+
+echo "[heavy-run] start: $* (cap ${MEM_MAX} RAM, ${CPU} CPU)" >&2
+start=$(date +%s)
+if command -v systemd-run >/dev/null 2>&1 && systemd-run --user --scope -q true 2>/dev/null; then
+  systemd-run --user --scope -q \
+    -p MemoryMax="$MEM_MAX" -p MemorySwapMax=512M \
+    -p CPUQuota="$CPU" \
+    nice -n 10 ionice -c 3 "$@" 9>&-
+else
+  nice -n 10 ionice -c 3 "$@" 9>&-
+fi
+rc=$?
+echo "[heavy-run] done in $(( $(date +%s) - start ))s, exit $rc" >&2
+exit "$rc"

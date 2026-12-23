@@ -2,22 +2,32 @@
 
 The laptop has 14 GB of usable RAM and once shut down from running out of memory. Every rule below prevents that.
 
+Heavy work (one queue for the whole machine)
+- Run every test suite, build, type check, package install, `docker run`/`docker build`, Gradle, Maven or cargo
+  command as `heavy-run <command>` (or `heavy-run bash -c '<pipeline>'`). One heavy job runs at a time across every
+  session. It waits for free RAM and is capped at 4 GB and 4 cores. A hook blocks these commands without it:
+  never work around the hook.
+- If `free -g` shows under 3 GB available or swap nearly full, wait or say what is using memory. Don't stop
+  programs you didn't start.
+- Stop dev servers, watchers and containers you started when you're done with them.
+
 Builds
 - Never start the Android emulator, and never while a build runs. Ask first if a device test is truly needed.
-- One Gradle run at a time: `scripts/heavy.sh gradle ./gradlew <tasks>`. It stops the daemon at the end.
+- One Gradle run at a time: `heavy-run ./gradlew <tasks>` (no daemon, 2 workers).
 - Run only the tasks of the modules you touched. The full suite once, at the end, only when a change spans many modules.
 - Keep gradle.properties as it is (in-process Kotlin compile, 3 GB heap, 2 workers, 10-minute idle timeout).
-- Video renders: `scripts/heavy.sh render <command>`.
+- Video renders: `heavy-run <command>`.
 
 Tests
-- Test runners start a worker per core. Cap them: `npx vitest run --maxWorkers=2 --minWorkers=1` (or your runner's flag).
-- One test suite at a time, under a memory ceiling: `scripts/heavy.sh test scripts/mem-cap.sh 4G <command>`.
+- Test runners start a worker per core. Cap them: `heavy-run npx vitest run --maxWorkers=1` (or your runner's flag).
+- Run only the tests for the files you changed first. The full suite once, at the end.
+- One test suite at a time, under a memory ceiling: `heavy-run <command>` (4 GB by default, `HEAVY_MEM_MAX=6G` for more).
 - Tests in Docker: `docker run --memory=3g --memory-swap=3g --cpus=2 …`.
 - If a step hits its ceiling, find what it holds before raising the ceiling.
 
 Agents
-- At most 3 background agents that build, render or record at a time. Start the next when one finishes.
-- Text-only agents don't count.
+- One agent that builds, tests or installs at a time. Light read-only agents (search, review) may run beside it,
+  at most 2 agents in all. Start the next heavy one when the first finishes.
 - Agents work in a scratch folder and return a short summary, not file dumps.
 
 Browser

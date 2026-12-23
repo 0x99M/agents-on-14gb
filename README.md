@@ -25,6 +25,7 @@ rule, the file to copy, and how to check it works.
 11. [Pace an agent that uses your accounts, and stop at the first check](#11-pace-an-agent-that-uses-your-accounts-and-stop-at-the-first-check)
 12. [Two agents on one account get one gate](#12-two-agents-on-one-account-get-one-gate)
 13. [Count requests, not items](#13-count-requests-not-items)
+14. [One queue for all heavy work, and a hook that enforces it](#14-one-queue-for-all-heavy-work-and-a-hook-that-enforces-it)
 
 ---
 
@@ -313,6 +314,49 @@ scripts/pace-gate.py --dir ~/.local/share/pace-gate/shop --gap 0 --hour-max 40 t
 
 **Check:** with `--gap 0 --hour-max 40`, `take 17` prints `GO` twice, then `WAIT hour max 40: 34 in the last 60 min,
 this needs 17`; a `take 4` still gets `GO`.
+### 14. One queue for all heavy work, and a hook that enforces it
+
+**What happened:** on 22 Dec 2026 at 11:13 the kernel ran out of memory and killed the Claude desktop app, with every
+session in it. Several sessions and their agents were running tests, builds and Gradle at the same time. Lessons 4
+and 10 were already in place, but they had two gaps. The locks were per kind (render, Gradle, test), so a test suite,
+a Gradle build and a render could still all run at once. And the rules lived in `CLAUDE.md`, so a command typed
+without the wrapper simply ran.
+
+**The rule:** one queue for every heavy command, whatever its kind, and a hook that refuses heavy commands outside it.
+The queue starts a job only when enough RAM is free, and runs it under hard caps for memory, swap and CPU, at low
+CPU and disk priority, so an overrun kills the job and not the desktop. Only one agent that builds or tests at a
+time, at most 2 agents in all.
+
+**The files:**
+- [`scripts/heavy-run`](scripts/heavy-run) is the queue. Put it on your PATH (`~/.local/bin/heavy-run`).
+  - It uses one `flock` across every terminal, session and agent.
+  - It waits for `HEAVY_MIN_FREE_GB` (3) of available RAM, and gives up with exit 75 after `HEAVY_WAIT_MEM_SECS` (600).
+  - It runs the job in a `systemd-run --user --scope` with `MemoryMax` 4G, `MemorySwapMax` 512M and `CPUQuota` 400%,
+    under `nice 10` and `ionice -c3`.
+  - It sets a 2 GB Node heap and Gradle with 2 workers and no daemon.
+  - A `heavy-run` inside a `heavy-run` just runs.
+- [`hooks/heavy-guard.py`](hooks/heavy-guard.py) is a Claude Code `PreToolUse` hook for Bash. Copy it to
+  `~/.claude/hooks/` and add [`configs/claude-settings.hooks.json`](configs/claude-settings.hooks.json) to
+  `~/.claude/settings.json`.
+  - It denies heavy commands not started through `heavy-run`, and tells the agent how to re-run them: test runners
+    (vitest, jest, phpunit, pest, `artisan test`, `playwright test`), `tsc`, package installs and build, test, lint
+    and type-check scripts, `vite`/`next` builds, composer, `docker run`/`build`/`compose up`, Gradle, Maven and
+    `cargo build`/`test`.
+  - It reads the command the way the shell does, so `grep vitest`, a commit message saying "npm test", `echo` text
+    and heredoc bodies don't trigger it, while `bash -c '…'`, `flock …` and `xargs …` are looked inside.
+- [`tests/test_heavy_guard.py`](tests/test_heavy_guard.py) checks 34 commands against the hook.
+- New lines in [`CLAUDE.md.example`](CLAUDE.md.example) and [`skills/safe-build/`](skills/safe-build/SKILL.md).
+
+```sh
+heavy-run npx vitest run --maxWorkers=1
+heavy-run bash -c 'cd app && ./gradlew :core:test'
+HEAVY_MEM_MAX=6G heavy-run npm run build      # a bigger cap for one job
+```
+
+**Check:** `python3 tests/test_heavy_guard.py` prints `34 of 34 right`. Ask an agent to run `npm test`: the hook
+blocks it and the agent re-runs it as `heavy-run npm test`. Start two `heavy-run` jobs in two terminals: the second
+prints `another heavy job is running; waiting in the queue...`.
+
 ---
 
 ## Files
@@ -333,6 +377,10 @@ skills/nightly-backup/   a skill that sets the backup up
 skills/disk-cleanup/     a skill that frees disk space safely
 scripts/mem-cap.sh       runs a command under a memory ceiling of its own, prints its peak
 scripts/pace-gate.py     one gate per account: spacing, hourly and daily maxima, rest windows, a lock, a stop switch
+scripts/heavy-run        one queue for all heavy work: waits for free RAM, runs under memory, swap and CPU caps
+hooks/heavy-guard.py     Claude Code hook: refuses heavy commands that don't go through heavy-run
+configs/claude-settings.hooks.json  the hook's entry for ~/.claude/settings.json
+tests/test_heavy_guard.py  34 commands the hook must deny or allow
 measurements/            a dated snapshot of the machine each week
 ```
 

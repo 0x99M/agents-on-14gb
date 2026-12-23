@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-23
+- Lesson 14: one queue for all heavy work, and a hook that enforces it. `scripts/heavy-run` (new),
+  `hooks/heavy-guard.py` (new), `configs/claude-settings.hooks.json` (new) and `tests/test_heavy_guard.py` (new, 34
+  cases). "Heavy work" and "Agents" lines in `CLAUDE.md.example` and `skills/safe-build/`. From 22 Dec: the kernel
+  killed the desktop app for memory while several sessions ran tests, builds and Gradle at once. The per-kind locks
+  of lesson 4 let them overlap, and nothing stopped a command typed without them.
+
 ## 2026-12-19
 - Lesson 12: two agents on one account get one gate. `scripts/pace-gate.py` gains `take` (check and record in one
   step, under a lock) and `rest MINUTES`; "Outside services" lines in `CLAUDE.md.example`. From 13 to 18 Dec: a
