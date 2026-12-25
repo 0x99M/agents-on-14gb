@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-12-26
+- Lesson 15: two locks, one order. `scripts/lock-order-demo.sh` (new), a line under "Heavy work" in
+  `CLAUDE.md.example`. From 23 Dec: one job took the queue and then the render lock, another took them the other way
+  round, and both stood still for about 3 and a half minutes.
+- Lesson 16: never load the whole log. `scripts/log-find.py` (new), "Big files" lines in `CLAUDE.md.example`. From
+  24 Dec: a script read a 1.05 GB transcript whole, reached 6.9 GiB and was killed by the kernel, and the desktop app
+  was stopped with it.
+- `measurements/2026-12-26.md`: weekly snapshot. Two kernel out-of-memory kills this week, 22 and 24 Dec, outside
+  the check of lesson 16.
+
 ## 2026-12-23
 - Lesson 14: one queue for all heavy work, and a hook that enforces it. `scripts/heavy-run` (new),
   `hooks/heavy-guard.py` (new), `configs/claude-settings.hooks.json` (new) and `tests/test_heavy_guard.py` (new, 34

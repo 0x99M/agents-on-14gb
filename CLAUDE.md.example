@@ -7,6 +7,8 @@ Heavy work (one queue for the whole machine)
   command as `heavy-run <command>` (or `heavy-run bash -c '<pipeline>'`). One heavy job runs at a time across every
   session. It waits for free RAM and is capped at 4 GB and 4 cores. A hook blocks these commands without it:
   never work around the hook.
+- A job that needs another lock too takes the queue first: `heavy-run flock <lock> <command>`, never
+  `flock <lock> heavy-run <command>`. Never take a lock again inside a script that already runs under it.
 - If `free -g` shows under 3 GB available or swap nearly full, wait or say what is using memory. Don't stop
   programs you didn't start.
 - Stop dev servers, watchers and containers you started when you're done with them.
@@ -36,6 +38,11 @@ Browser
 Disk
 - Before deleting anything, run `scripts/disk-report.sh` and say what you'd delete and how much it frees.
 - Caches you can rebuild first. Images, volumes and user files only when asked.
+
+Big files (logs, session transcripts, JSON Lines)
+- Check the size first (`ls -lh`). Never read a file over about 100 MB whole, in Python or anything else.
+- Find the lines with `scripts/log-find.py "text" <file>` or `grep -n -F … | cut -c1-200`, then read only those lines.
+- A script that needs a lot of memory runs as `heavy-run <command>`.
 
 Outside services (posting, replying, liking, following with my accounts)
 - Every action goes through `scripts/pace-gate.py take`; act only on GO. One `--dir` per account, shared by

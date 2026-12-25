@@ -26,6 +26,8 @@ rule, the file to copy, and how to check it works.
 12. [Two agents on one account get one gate](#12-two-agents-on-one-account-get-one-gate)
 13. [Count requests, not items](#13-count-requests-not-items)
 14. [One queue for all heavy work, and a hook that enforces it](#14-one-queue-for-all-heavy-work-and-a-hook-that-enforces-it)
+15. [Two locks, one order](#15-two-locks-one-order)
+16. [Never load the whole log](#16-never-load-the-whole-log)
 
 ---
 
@@ -357,6 +359,79 @@ HEAVY_MEM_MAX=6G heavy-run npm run build      # a bigger cap for one job
 blocks it and the agent re-runs it as `heavy-run npm test`. Start two `heavy-run` jobs in two terminals: the second
 prints `another heavy job is running; waiting in the queue...`.
 
+### 15. Two locks, one order
+
+**What happened:** on 23 Dec 2026 two agents stopped each other for about 3 and a half minutes. There were two locks:
+the heavy-work queue from lesson 14, set up the evening before, and the older render lock from lesson 4. A build
+script was started inside the queue and took the render lock for its steps. Another agent started its render the other
+way round: render lock first, then the queue. At 04:16:35 that render got the render lock while the build held the
+queue. The build's next step then waited for the render lock, and the render waited for the queue. Nothing failed:
+from outside it looked like a normal wait. A third job was already waiting in the queue behind them.
+
+The render's agent checked on its job, looked at who held each lock (`fuser -v` on the lock files, `pstree -pa` on the
+holder), saw the circle and at 04:20:00 stopped its own job, not the other agent's. The build went on at once. The
+render then ran with the locks in the other order. The instructions had said to use both locks, but not which one
+comes first.
+
+**The rule:** if a job needs two locks, every job takes them in the same order, written down where the agents read it.
+Here: the queue first, then the render lock. Don't take a lock again inside a script that already runs under it: a
+second `flock` on the same file waits for the first one forever. When everything of one kind already goes through the
+queue, the second lock isn't needed at all.
+
+```sh
+heavy-run flock /tmp/render.lock node render.cjs …     # right: queue first, then the render lock
+flock /tmp/render.lock heavy-run node render.cjs …     # wrong: this is the one that got stuck
+flock -w 600 /tmp/render.lock node render.cjs …        # with a time limit: gives up after 10 minutes, exit code 1
+```
+
+**The file:** [`scripts/lock-order-demo.sh`](scripts/lock-order-demo.sh) shows both orders with two temporary locks
+and time limits, so it always ends. The order is also in the "Heavy work" lines of
+[`CLAUDE.md.example`](CLAUDE.md.example).
+
+**Check:** `scripts/lock-order-demo.sh` prints `job B gave up after 2 s` for the opposite orders and `done` twice for
+the same order. For your own scripts, `grep -rnE 'flock .*heavy-run' ~/.claude/skills` lists the lines to look at.
+
+### 16. Never load the whole log
+
+**What happened:** on 24 Dec 2026 an agent wanted to find something said earlier in its own session. The session's
+transcript was one file of 1.05 GB. Two searches that read it line by line went fine. The third was a short Python
+script that began with `open(f).read().splitlines()`. Six seconds after it started, at 09:53:09, the machine was out
+of memory with swap full, and the kernel killed the script. It was holding 6.9 GiB, about 7 times the size of the file.
+
+This time the kernel picked the right process, and the desktop app still went down. The script was a child of the app,
+in the app's systemd scope, and seven seconds later systemd logged that scope as `Failed with result 'oom-kill'`. The
+likely reason is `OOMPolicy=stop`, which I found on the app's scopes when I looked two days later: when the kernel
+kills one process in a scope for memory, systemd stops the rest. The laptop was restarted half a minute after the kill. The hook from lesson 14 didn't stop the script,
+because it looks for test runners and builds, and this was about 20 lines of Python.
+
+After the restart the agent asked the same question with `grep -n -F` and a narrow `sed` range. `grep` went through the
+whole file in about a second.
+
+**The rule:** check the size before you open a file, and never read a big one whole. Find the line numbers first, with
+the output cut short, then read only those lines. Python makes it worse than the file size suggests: the text is one
+string where a single emoji makes every character take 4 bytes, and `splitlines()` then makes a second copy. A script
+that really needs a lot of memory goes through `heavy-run`, which gives it a scope of its own, so if it is killed the
+app isn't stopped with it.
+
+```sh
+ls -lh session.jsonl                                   # how big is it?
+grep -n -F 'the words' session.jsonl | cut -c1-200     # which lines? (cut: one line can be megabytes)
+sed -n '1200,1260p' session.jsonl | cut -c1-2000       # only those
+```
+
+**The file:** [`scripts/log-find.py`](scripts/log-find.py) does the same in one command: it reads line by line, prints
+the line number, the time and a short clip around each hit, and stops after 20. The "Big files" lines of
+[`CLAUDE.md.example`](CLAUDE.md.example) hold the rule.
+
+```sh
+scripts/log-find.py "out of memory" session.jsonl
+scripts/log-find.py --lines 1200-1260 session.jsonl
+```
+
+**Check:** `/usr/bin/time -v scripts/log-find.py "some words" big.jsonl` shows a small "Maximum resident set size". On
+my 1.09 GB transcript it was 24 MB, in 0.7 s. To see what your desktop app would do,
+`systemctl --user show '<its scope>' -p OOMPolicy` (find the scope with `systemctl --user list-units --type=scope`).
+
 ---
 
 ## Files
@@ -381,6 +456,8 @@ scripts/heavy-run        one queue for all heavy work: waits for free RAM, runs 
 hooks/heavy-guard.py     Claude Code hook: refuses heavy commands that don't go through heavy-run
 configs/claude-settings.hooks.json  the hook's entry for ~/.claude/settings.json
 tests/test_heavy_guard.py  34 commands the hook must deny or allow
+scripts/lock-order-demo.sh  two jobs and two locks: opposite orders get stuck, the same order doesn't
+scripts/log-find.py      finds text in a huge log line by line, without loading it
 measurements/            a dated snapshot of the machine each week
 ```
 
